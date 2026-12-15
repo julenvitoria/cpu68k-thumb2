@@ -1,1 +1,1 @@
-megacd-retro-go-sd f13ec501c100f81415b023044d709c71ccaacdb3
+megacd-retro-go-sd f36e0743207726896ed4c1e348998540d60e12cf
