@@ -83,7 +83,7 @@ whole jump table with `CPU68K_CONST_JT`. Without an ITCM, map `.cpu68k_itcm*` wi
 | `CPU68K_ITCM_JT` | A two-level jump table in ITCM (a page per 16 opcodes, 4 KB + 32 bytes per page). Needs the core's hot list (`CPU68K_HOT`). |
 | `CPU68K_MULTI` | More than one 68000 (the Mega-CD's two): the code is shared and runs the CPU `m68k_cur` points at; each CPU after the first gets its own maps with `cpu68k_set_maps()` before its `m68k_init()`. |
 | `CPU68K_IDLE_SKIP` | A main CPU spinning on `TST.B/W abs.w` + `BNE/BEQ` to itself, on RAM at `$FFFF8000` and up, skips to the end of its run. Mega Drive RAM; check it suits the machine. |
-| `GWENESIS_MCD` | Mega-CD only: polling detection and the main CPU's bus refresh delay, as Genesis Plus GX. |
+| `GWENESIS_MCD` | Mega-CD only: polling detection, the main CPU's bus refresh delay (as Genesis Plus GX) and code run from a bank of handlers (1M Word RAM). Needs the core's `shared.h` on the include path. |
 | `CPU68K_PROF_H` | `'"header.h"'` with `PROF_ENTER()` / `PROF_LEAVE()` around each CPU's run, for a core's profiler. |
 | `CPU68K_OPHIST` | (host builds) counts the opcodes run in `cpu68k_ophist[65536]`, for `tools/hot68k.py`. |
 

@@ -87,7 +87,7 @@ ITCM); con `CPU68K_ITCM_JT`, `.cpu68k_itcm0` en la dirección 0 de la ITCM (`KEE
 | `CPU68K_ITCM_JT` | Una tabla de saltos de dos niveles en ITCM (una página por cada 16 opcodes; 4 KB + 32 bytes por página). Necesita la lista del core (`CPU68K_HOT`). |
 | `CPU68K_MULTI` | Más de un 68000 (los dos del Mega-CD): el código es común y ejecuta la CPU a la que apunta `m68k_cur`; cada CPU después de la primera recibe sus mapas con `cpu68k_set_maps()` antes de su `m68k_init()`. |
 | `CPU68K_IDLE_SKIP` | Una CPU principal que espera en `TST.B/W abs.w` + `BNE/BEQ` a sí misma, sobre RAM desde `$FFFF8000`, salta al final de su tramo. Es la RAM de la Mega Drive: comprueba que sirve para la máquina. |
-| `GWENESIS_MCD` | Solo Mega-CD: detección de sondeo y el retardo de refresco del bus de la CPU principal, como Genesis Plus GX. |
+| `GWENESIS_MCD` | Solo Mega-CD: detección de sondeo, el retardo de refresco del bus de la CPU principal (como Genesis Plus GX) y código ejecutado desde un banco de handlers (Word RAM en modo 1M). Necesita el `shared.h` del core en las rutas de include. |
 | `CPU68K_PROF_H` | `'"cabecera.h"'` con `PROF_ENTER()` / `PROF_LEAVE()` alrededor de cada CPU, para el profiler de un core. |
 | `CPU68K_OPHIST` | (en el PC) cuenta los opcodes ejecutados en `cpu68k_ophist[65536]`, para `tools/hot68k.py`. |
 
