@@ -1,0 +1,43 @@
+# Once a month: has Musashi's upstream here (Genesis Plus GX's core/m68k) changed since the
+# date in tools/upstream.txt? If so, open an issue (once: not again while one is open) to
+# look at the commits and bring what applies. After looking, move the date on.
+name: Upstream Musashi
+
+on:
+  schedule:
+    - cron: "41 7 5 * *"        # the 5th of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commits since the last look
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read repo path since < tools/upstream.txt
+          gh api "repos/$repo/commits?path=$path&since=${since}T23:59:59Z&per_page=100" \
+            --jq '.[] | "- [`\(.sha[0:10])`](\(.html_url)) \(.commit.committer.date[0:10]) \(.commit.message | split("\n")[0])"' > new.md
+          echo "count=$(wc -l < new.md)" >> "$GITHUB_OUTPUT"
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"; echo "path=$path" >> "$GITHUB_OUTPUT"; echo "since=$since" >> "$GITHUB_OUTPUT"
+          cat new.md
+      - name: Open an issue
+        if: steps.look.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Musashi upstream changed"
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[].number')" ]; then
+            { echo "Commits to ${{ steps.look.outputs.repo }} \`${{ steps.look.outputs.path }}\` after ${{ steps.look.outputs.since }}:"
+              echo; cat new.md; echo
+              echo "Bring what applies to m68k/, run test68k, then put the date of the last commit looked at in tools/upstream.txt."
+            } > body.md
+            gh issue create --title "$title" --body-file body.md
+          fi

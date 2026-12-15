@@ -1,0 +1,4 @@
+build/
+test68k/build/
+test68k/data
+__pycache__/
