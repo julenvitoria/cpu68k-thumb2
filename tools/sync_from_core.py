@@ -4,19 +4,20 @@
     tools/sync_from_core.py CORE_DIR [--ref origin/megacd] [--dry-run]
 
 CORE_DIR is a checkout of the core (megacd-retro-go-sd's layout: src/m68k,
-src/cpu68k, tools/gen68k.py, tools/hot68k.py, test68k). Takes its commits
-after the one recorded in tools/core_sync.txt, up to REF, that touch those
-paths; rewrites the paths to this repository's layout and applies them with
-`git am -3`, one commit each, author and message kept; each one also records
-its core commit in tools/core_sync.txt, so a run can stop anywhere.
+src/cpu68k, tools/gen68k.py, tools/hot68k.py, test68k), fetched first (git
+fetch: REF must be there). Takes its commits after the one recorded in
+tools/core_sync.txt, up to REF, that touch those paths, and brings each one
+as a commit here, author, date and message kept: every file it changed is
+merged three ways (git merge-file: the core's file before and after, and
+ours, which has its own changes). Each commit also records its core commit
+in tools/core_sync.txt, so a run can stop anywhere.
 
-A conflict stops `git am` as usual: fix it, `git am --continue`, write
-"NAME COMMIT" (that core commit) in tools/core_sync.txt, `git commit --amend`,
-and run this again. After it, run test68k (make test).
+A conflict stops it with the markers in the files: fix them, then
+`git add` them and `git commit -C CORE_COMMIT` after writing "NAME COMMIT"
+in tools/core_sync.txt, and run this again. After it, make -C test68k test.
 """
 import argparse
 import os
-import re
 import subprocess
 import sys
 
@@ -46,26 +47,55 @@ def here_path(p):
     return None
 
 
-def rewrite(patch):
-    """The core's paths to ours in a format-patch mail; hunks of other files are dropped."""
-    out, keep = [], True
-    for line in patch.splitlines(keepends=True):
-        m = re.match(r"diff --git a/(\S+) b/(\S+)", line)
-        if m:
-            a, b = here_path(m.group(1)), here_path(m.group(2))
-            keep = a is not None and b is not None
-            if keep:
-                out.append(f"diff --git a/{a} b/{b}\n")
+def show(core, rev, path):
+    """A file of the core at rev, or None where it does not exist."""
+    r = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=core, capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def bring(core, c, name):
+    """One core commit, merged into the working tree and committed. -> False on a conflict."""
+    changed = git("diff-tree", "--no-commit-id", "-r", "--name-status", "-M", f"{c}^", c, cwd=core).splitlines()
+    conflicts = []
+    for line in changed:
+        st, *ps = line.split("\t")
+        old, new = ps[0], ps[-1]
+        if here_path(new) is None and here_path(old) is None:
             continue
-        if line.startswith("-- \n"):             # (the mail's signature: the end of the diffs)
-            keep = True
-        if not keep:
+        dst = os.path.join(ROOT, here_path(new) or here_path(old))
+        if st == "D":
+            if os.path.exists(dst):
+                git("rm", "-q", os.path.relpath(dst, ROOT))
             continue
-        m = re.match(r"(--- a/|\+\+\+ b/|rename from |rename to |copy from |copy to )(\S+)(.*)", line, re.S)
-        if m and here_path(m.group(2)):
-            line = m.group(1) + here_path(m.group(2)) + m.group(3)
-        out.append(line)
-    return "".join(out)
+        base, theirs = show(core, f"{c}^", old), show(core, c, new)
+        if st.startswith("R") and here_path(old) and here_path(old) != here_path(new):
+            git("mv", here_path(old), here_path(new))
+        if base is None or not os.path.exists(dst):
+            open(dst, "wb").write(theirs)            # (a new file: as it is)
+        else:
+            tmp = [dst + ".base", dst + ".theirs"]
+            open(tmp[0], "wb").write(base)
+            open(tmp[1], "wb").write(theirs)
+            r = subprocess.run(["git", "merge-file", "-L", "here", "-L", f"{name} {c[:10]}^", "-L", f"{name} {c[:10]}",
+                                dst, tmp[0], tmp[1]], cwd=ROOT)
+            for t in tmp:
+                os.remove(t)
+            if r.returncode:
+                conflicts.append(os.path.relpath(dst, ROOT))
+        mode = git("ls-tree", c, "--", new, cwd=core).split()[0]
+        os.chmod(dst, 0o755 if mode == "100755" else 0o644)
+        git("add", os.path.relpath(dst, ROOT))
+    if conflicts:
+        print("conflicts in: " + ", ".join(conflicts))
+        return False
+    with open(STATE, "w") as f:
+        f.write(f"{name} {c}\n")
+    git("add", STATE)
+    meta = git("log", "-1", "--format=%an <%ae>%n%aI", c, cwd=core).splitlines()
+    msg = git("log", "-1", "--format=%B", c, cwd=core)
+    subprocess.run(["git", "commit", "-q", "--author", meta[0], "--date", meta[1], "-F", "-"],
+                   cwd=ROOT, input=msg, text=True, check=True)
+    return True
 
 
 def main():
@@ -76,7 +106,10 @@ def main():
     a = ap.parse_args()
     core = os.path.abspath(a.core)
     name, base = open(STATE).read().split()[:2]
-    head = git("rev-parse", a.ref, cwd=core).strip()
+    try:
+        head = git("rev-parse", "--verify", a.ref + "^{commit}", cwd=core).strip()
+    except subprocess.CalledProcessError:
+        sys.exit(f"{a.ref} is not in {core}: git fetch there first")
     paths = [p.rstrip("/") for p, _ in PATHS]
     commits = git("rev-list", "--reverse", "--no-merges", f"{base}..{head}", "--", *paths, cwd=core).split()
     print(f"{name}: {len(commits)} commit(s) to bring, {base[:10]}..{head[:10]}")
@@ -87,14 +120,8 @@ def main():
     if git("status", "--porcelain", "--untracked-files=no").strip():
         sys.exit("this repository has uncommitted changes: commit or stash them first")
     for c in commits:
-        mail = git("format-patch", "-1", "--stdout", c, "--", *paths, cwd=core)
-        r = subprocess.run(["git", "am", "-3"], cwd=ROOT, input=rewrite(mail), text=True)
-        if r.returncode:
-            sys.exit(f"git am stopped at {c[:10]}: see the top of this script")
-        with open(STATE, "w") as f:
-            f.write(f"{name} {c}\n")
-        git("add", STATE)
-        git("commit", "-q", "--amend", "--no-edit")
+        if not bring(core, c, name):
+            sys.exit(f"stopped at {c[:10]}: see the top of this script")
     if commits:
         print(f"done: tools/core_sync.txt at {commits[-1][:10]}; now make -C test68k test")
 
