@@ -93,8 +93,10 @@ def bring(core, c, name):
     git("add", STATE)
     meta = git("log", "-1", "--format=%an <%ae>%n%aI", c, cwd=core).splitlines()
     msg = git("log", "-1", "--format=%B", c, cwd=core)
+    # (the committer's date too: the same core commits on the same base make the same
+    # commits here, so a scheduled run that finds nothing new changes nothing)
     subprocess.run(["git", "commit", "-q", "--author", meta[0], "--date", meta[1], "-F", "-"],
-                   cwd=ROOT, input=msg, text=True, check=True)
+                   cwd=ROOT, input=msg, text=True, check=True, env={**os.environ, "GIT_COMMITTER_DATE": meta[1]})
     return True
 
 

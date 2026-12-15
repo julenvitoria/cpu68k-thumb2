@@ -1,0 +1,4 @@
+# Failures of make test / make test-multi today: test68k/check.py fails if a run has more.
+# (Both share Musashi's known differences with the data: see README.md.)
+cpu68k 10256
+multi 8526

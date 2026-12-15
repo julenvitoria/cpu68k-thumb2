@@ -126,6 +126,11 @@ ese pull request en cada core solo (`.github/dependabot.yml` allí, ecosistema `
 Mientras un core tenga aún su propia copia (el de Mega-CD, hasta que pase al submódulo),
 `tools/sync_from_core.py CARPETA_DEL_CORE` trae aquí sus commits uno a uno, con las rutas de
 este repositorio; `tools/core_sync.txt` dice hasta qué commit del core.
+`.github/workflows/sync.yml` lo hace solo cada día: si hay commits nuevos, pasa los
+SingleStepTests en QEMU (`test68k/check.py`, contra `test68k/expected.txt`) y abre un pull
+request con los dos resultados, que tú fusionas; si hay un conflicto, abre un issue. GitHub
+Actions tiene que poder abrir pull requests (Settings → Actions → General → Workflow
+permissions).
 
 El origen de Musashi, `core/m68k` de Genesis Plus GX, se vigila una vez al mes con
 `.github/workflows/upstream.yml`: un commit allí posterior a la fecha de `tools/upstream.txt`

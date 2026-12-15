@@ -120,7 +120,11 @@ request in each core by itself (`.github/dependabot.yml` there, ecosystem `gitsu
 
 While a core still has its own copy (the Mega-CD core, until it moves to the submodule),
 `tools/sync_from_core.py CORE_DIR` brings its commits here, one by one, with the paths of this
-repository; `tools/core_sync.txt` says up to which core commit.
+repository; `tools/core_sync.txt` says up to which core commit. `.github/workflows/sync.yml`
+does it every day by itself: with new commits it runs the SingleStepTests on QEMU
+(`test68k/check.py`, against `test68k/expected.txt`) and opens a pull request with both
+results, which you merge; a conflict opens an issue instead. GitHub Actions must be allowed to
+open pull requests (Settings → Actions → General → Workflow permissions).
 
 Musashi's own upstream, Genesis Plus GX's `core/m68k`, is watched once a month by
 `.github/workflows/upstream.yml`: a commit there after the date in `tools/upstream.txt` opens

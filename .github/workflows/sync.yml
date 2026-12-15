@@ -1,0 +1,112 @@
+# Every day: has the Mega-CD core (which still has its own copy of the 68000) new commits
+# that touch it? If so, bring them (tools/sync_from_core.py), run the SingleStepTests on QEMU
+# (test68k/check.py) and open a pull request with both results; nothing goes to main by
+# itself. A conflict opens an issue instead. (The repository must let GitHub Actions open
+# pull requests: Settings > Actions > General > Workflow permissions.)
+name: Sync from the Mega-CD core
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Run the tests even with nothing new (to check this workflow)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+env:
+  CORE: https://github.com/julenvitoria/megacd-retro-go-sd
+  CORE_BRANCH: megacd
+  BRANCH: sync/megacd
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Bring the core's 68000 commits
+        id: sync
+        run: |
+          git config user.name julenvitoria
+          git config user.email 36037023+julenvitoria@users.noreply.github.com
+          git clone -q --filter=blob:none -b "$CORE_BRANCH" "$CORE" ../core
+          git switch -q -C "$BRANCH" origin/main
+          set +e
+          python3 tools/sync_from_core.py ../core --ref "origin/$CORE_BRANCH" > ../sync.log 2>&1
+          code=$?
+          set -e
+          cat ../sync.log
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          new=$(git rev-list --count origin/main..HEAD)
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          [ "$code" = 0 ] && { [ "$new" != 0 ] || [ "${{ inputs.test }}" = true ]; } && echo "test=1" >> "$GITHUB_OUTPUT" || true
+      - name: A conflict
+        if: steps.sync.outputs.code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Sync from the Mega-CD core: conflict"
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[].number')" ]; then
+            { echo "tools/sync_from_core.py stopped:"; echo; echo '```'; cat ../sync.log; echo '```'
+              echo; echo "Run it by hand (see the top of the script) and fix the files it names."; } > body.md
+            gh issue create --title "$title" --body-file body.md
+          fi
+          exit 1
+      - name: Toolchain and QEMU
+        if: steps.sync.outputs.test == '1'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+      - name: The tests' data (cached)
+        if: steps.sync.outputs.test == '1'
+        id: sst
+        run: echo "commit=$(git ls-remote https://github.com/SingleStepTests/680x0 HEAD | cut -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        if: steps.sync.outputs.test == '1'
+        id: data
+        with:
+          path: test68k/data
+          key: sst-68000-v1-${{ steps.sst.outputs.commit }}
+      - name: Convert the tests
+        if: steps.sync.outputs.test == '1' && steps.data.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --filter=blob:none --sparse https://github.com/SingleStepTests/680x0 ../sst
+          git -C ../sst sparse-checkout set 68000/v1
+          make -C test68k data SST="$PWD/../sst/68000/v1"
+      - name: SingleStepTests on QEMU
+        if: steps.sync.outputs.test == '1'
+        id: test
+        run: |
+          set +e
+          python3 test68k/check.py > ../check.log 2>&1
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat ../check.log
+      - name: Pull request
+        if: steps.sync.outputs.code == '0' && steps.sync.outputs.new != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # (the same commits as last time: nothing to push)
+          if git fetch -q origin "$BRANCH" 2>/dev/null && [ "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)" ]; then
+            echo "already proposed"; exit 0
+          fi
+          git push -q -f origin "$BRANCH"
+          { echo "Commits of [megacd-retro-go-sd]($CORE/tree/$CORE_BRANCH) that touch the 68000, brought by tools/sync_from_core.py:"
+            echo; echo '```'; cat ../sync.log; echo '```'
+            echo; echo "test68k/check.py on QEMU:"; echo; echo '```'; cat ../check.log; echo '```'; } > body.md
+          title="Sync from the Mega-CD core"
+          [ "${{ steps.test.outputs.code }}" = "0" ] || title="$title (more test failures)"
+          pr=$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')
+          if [ -n "$pr" ]; then gh pr edit "$pr" --title "$title" --body-file body.md
+          else gh pr create --base main --head "$BRANCH" --title "$title" --body-file body.md; fi
+      - name: More test failures than expected
+        if: steps.sync.outputs.test == '1' && steps.test.outputs.code != '0'
+        run: exit 1
